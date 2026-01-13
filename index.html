@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Fusion 360 Rapid Fix (GRBL / X-Carve)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #0f172a;
+      color: #e5e7eb;
+      margin: 0;
+      padding: 2rem;
+    }
+    .container {
+      max-width: 900px;
+      margin: auto;
+      background: #020617;
+      border-radius: 1rem;
+      padding: 2rem;
+      box-shadow: 0 20px 40px rgba(0,0,0,.4);
+    }
+    h1 {
+      font-size: 1.75rem;
+      margin-bottom: 0.25rem;
+    }
+    p {
+      color: #94a3b8;
+      line-height: 1.5;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem;
+      margin: 1.5rem 0;
+    }
+    label {
+      font-size: 0.9rem;
+      color: #cbd5f5;
+    }
+    input {
+      width: 100%;
+      padding: 0.5rem;
+      margin-top: 0.25rem;
+      border-radius: 0.5rem;
+      border: none;
+      background: #020617;
+      color: #e5e7eb;
+      border: 1px solid #1e293b;
+    }
+    input[type="file"] {
+      padding: 0.3rem;
+    }
+    button {
+      background: #2563eb;
+      color: white;
+      border: none;
+      padding: 0.75rem 1.25rem;
+      border-radius: 0.75rem;
+      cursor: pointer;
+      font-size: 1rem;
+      margin-top: 1rem;
+    }
+    button:hover {
+      background: #1d4ed8;
+    }
+    footer {
+      margin-top: 2rem;
+      font-size: 0.8rem;
+      color: #64748b;
+      text-align: center;
+    }
+    pre {
+      background: #020617;
+      border: 1px solid #1e293b;
+      padding: 1rem;
+      border-radius: 0.75rem;
+      overflow-x: auto;
+      margin-top: 1rem;
+      font-size: 0.8rem;
+      max-height: 200px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Fusion 360 Rapid Fix</h1>
+    <p>
+      Post-process Fusion 360 <strong>Personal Use</strong> G-code to restore fast clearance moves
+      for <strong>GRBL / X-Carve</strong>. Runs fully in your browser — no uploads to a server.
+    </p>
+
+    <div class="controls">
+      <label>
+        Rapid XY feed (mm/min)
+        <input id="rapidXY" type="number" value="7000" />
+      </label>
+      <label>
+        Rapid Z feed (mm/min)
+        <input id="rapidZ" type="number" value="1800" />
+      </label>
+      <label>
+        Select G-code file (.nc / .gcode)
+        <input id="fileInput" type="file" accept=".nc,.gcode,.txt" />
+      </label>
+    </div>
+
+    <button onclick="processFile()">Process & Download</button>
+
+    <pre id="log">Waiting for file…</pre>
+
+    <footer>
+      Designed for Fusion 360 → GRBL → X-Carve<br />
+      Converts G0 + clearance Z moves into fast G1 moves safely
+    </footer>
+  </div>
+
+  <script>
+    function processFile() {
+      const fileInput = document.getElementById('fileInput');
+      if (!fileInput.files.length) {
+        alert('Please select a G-code file');
+        return;
+      }
+
+      const rapidXY = parseInt(document.getElementById('rapidXY').value, 10);
+      const rapidZ = parseInt(document.getElementById('rapidZ').value, 10);
+      const file = fileInput.files[0];
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const lines = reader.result.split(/\r?\n/);
+        let out = [];
+        let converted = 0;
+
+        for (let line of lines) {
+          const stripped = line.trim();
+
+          if (!stripped || stripped.startsWith('(') || stripped.startsWith('%')) {
+            out.push(line);
+            continue;
+          }
+
+          if (stripped.startsWith('G0') && (stripped.includes('X') || stripped.includes('Y'))) {
+            out.push(stripped.replace(/^G0/, 'G1') + ` F${rapidXY}`);
+            converted++;
+            continue;
+          }
+
+          if (stripped.startsWith('Z') && !stripped.includes('F')) {
+            out.push(`G1 ${stripped} F${rapidZ}`);
+            converted++;
+            continue;
+          }
+
+          out.push(line);
+        }
+
+        const outputText = out.join('\n');
+        const blob = new Blob([outputText], { type: 'text/plain' });
+        const url = URL.createObjectURL(blob);
+
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = file.name.replace(/(\.nc|\.gcode|\.txt)?$/, '_xcarve_fast.nc');
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+
+        document.getElementById('log').textContent =
+          `Processed ${file.name}\n` +
+          `Converted ${converted} clearance/rapid moves\n` +
+          `XY feed: ${rapidXY} mm/min, Z feed: ${rapidZ} mm/min`;
+      };
+
+      reader.readAsText(file);
+    }
+  </script>
+</body>
+</html>
